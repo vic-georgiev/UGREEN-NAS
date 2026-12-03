@@ -1,0 +1,3 @@
+#!/bin/sh
+case "$*" in *sdb*) echo '{"smart_status":{"passed":true},"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":8}}]}}';;
+*) echo '{"smart_status":{"passed":true},"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":0}}]}}';; esac

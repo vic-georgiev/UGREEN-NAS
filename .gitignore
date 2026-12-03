@@ -1,0 +1,7 @@
+tests/.cache/
+__pycache__/
+*.pyc
+modules/
+settings/
+leds.env
+leds.env.prev

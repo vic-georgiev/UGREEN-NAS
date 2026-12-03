@@ -1,0 +1,25 @@
+services:
+  nas-panel:
+    image: python:3.12-alpine
+    container_name: nas-panel
+    user: "568:568"
+    command: ["python", "-I", "-B", "/app/app.py"]
+    environment:
+      PORT: "8890"
+    ports:
+      - "8890:8890"
+    volumes:
+      - /mnt/SystemApps/tools/nas-panel/panel:/app:ro
+      - /mnt/SystemApps/tools/ugreen-fan:/ugreen-fan:ro
+      - /mnt/SystemApps/tools/ugreen-leds:/ugreen-leds:ro
+      - /mnt/SystemApps/tools/nas-panel/settings:/settings
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+x-portals:
+  - name: Web UI
+    scheme: http
+    host: 0.0.0.0
+    port: 8890
+    path: /

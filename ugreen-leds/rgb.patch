@@ -1,0 +1,167 @@
+diff -ruN a/leds-mcu-68a88.c b/leds-mcu-68a88.c
+--- a/leds-mcu-68a88.c	2026-12-02 16:26:47.034646328 -0800
++++ b/leds-mcu-68a88.c	2026-12-02 23:40:40.518002969 -0800
+@@ -255,6 +255,19 @@
+ 	return 0;
+ }
+ 
++/*
++ * Local addition: standard Linux brightness meaning. Stock firmware semantics are 1 = on,
++ * 0 = off, 2..255 = intensity only, so "on" + "intensity" takes two writes, and the work queue
++ * below keeps only the latest pending value: the "on" can be lost and the LED stays dark.
++ * With linux_brightness, 2..255 sets the intensity AND turns the LED on, and explicit 0/1
++ * always reaches the controller even if the cached state disagrees with it (as it can right
++ * after the module loads). Every write is then complete on its own: if the work queue drops
++ * an older pending value, the newest one still leaves the LED in the right state.
++ */
++static bool linux_brightness = true;
++module_param(linux_brightness, bool, 0444);
++MODULE_PARM_DESC(linux_brightness, "brightness 2..255 also turns the LED on (default: true)");
++
+ static int do_brightness_set(int addr, int brightness) {
+ 
+ 	int op_state = -1;
+@@ -279,6 +292,8 @@
+ 		op_state = LED_OFF;
+ 	}
+ 	if(op_state != -1) {
++		if (linux_brightness)  /* force the command out even if the cache already agrees */
++			atomic_set(&ug_leds[index].cur_state.run_state, op_state == LED_ON ? LED_OFF : LED_ON);
+ 		if(op_state != atomic_read(&ug_leds[index].cur_state.run_state))
+ 			led_set_on_off(addr,op_state);	
+ 		return 0;
+@@ -321,13 +336,16 @@
+ 			else {
+ 				atomic_set(&ug_leds[index].cur_state.brightness,brightness);
+ 			}
+-		pr_info("---%s addr:%d ret:%d,brightness:%d, name:%s \n", __func__, addr ,ret,brightness,str_led_name[addr]);
++		pr_debug("---%s addr:%d ret:%d,brightness:%d, name:%s \n", __func__, addr ,ret,brightness,str_led_name[addr]);
+ 	}
+ 	else {
+ 		 DEBUG_PRINTK(LOG_INFO, "%s brightness:%d is already ,need't to set\n",str_led_name[addr], brightness);
+ 	}
+ 
+-	
++	if (linux_brightness) {  /* intensity 2..255 also turns the LED on, whatever the cache says */
++		atomic_set(&ug_leds[index].cur_state.run_state, LED_OFF);
++		return led_set_on_off(addr, LED_ON);
++	}
+ 	return 0;
+ }
+ 
+@@ -644,7 +662,7 @@
+ 		mutex_lock(&i2cmutex);
+ 		usleep_range(200,1500);
+ 		ret = i2c_smbus_write_i2c_block_data(g_client,addr,12,(data+1));		
+-		pr_info("---%s color:%d, ret:%d, name:%s \n", __func__, color, ret,str_led_name[addr]);		
++		pr_debug("---%s color:%d, ret:%d, name:%s \n", __func__, color, ret,str_led_name[addr]);		
+ 			i = 3;				
+ 			do{
+ 				if(1 != mcu_read8(g_client,0x80)){
+@@ -717,8 +735,106 @@
+ }
+ static DEVICE_ATTR(color, 0644, NULL, color_set);
+ 
++/*
++ * Local addition: the MCU takes a free RGB triple in OP_COLOR (bytes 7..9); the stock
++ * driver only exposes five presets through "color". Write "R G B" (0..255 each) to "rgb".
++ */
++static int do_rgb_set(int addr, u8 r, u8 g, u8 b)
++{
++	u8 data[BLOCK_LEN] = {0x00,0x00,0xa0,0x01,0x00,0x00,OP_COLOR,0x00,0x00,0x00,0x00,0x00,0x00};
++	int num = 0, ret, i;
++
++	if (g_client == NULL)
++		return -ENODEV;
++	data[0] = addr;
++	data[1] = addr;
++	data[7] = r;
++	data[8] = g;
++	data[9] = b;
++	for (i = 2; i <= CRC_IDX_END; i++)
++		num += data[i];
++	data[11] = (u8)(num >> 8);
++	data[12] = (u8)num;
++
++	mutex_lock(&i2cmutex);
++	usleep_range(200, 1500);
++	ret = i2c_smbus_write_i2c_block_data(g_client, addr, 12, data + 1);
++	i = 3;
++	do {
++		if (mcu_read8(g_client, 0x80) == 1)
++			break;
++		msleep(30);
++		ret = i2c_smbus_write_i2c_block_data(g_client, addr, 12, data + 1);
++		i--;
++	} while (i > 0);
++	mutex_unlock(&i2cmutex);
++
++	if (i < 1) {
++		ug_leds[addr].cur_state.need_read = 1;
++		return -EBUSY;
++	}
++	/* not one of the presets: make the next "color" write always reach the MCU */
++	atomic_set(&ug_leds[addr].cur_state.color, COLOR_NONE);
++	return 0;
++}
++
++static ssize_t rgb_set(struct device *dev, struct device_attribute *attr, const char *buf, size_t size)
++{
++	struct led_classdev *cdev = dev_get_drvdata(dev);
++	unsigned int r, g, b;
++	int addr, ret;
++
++	if (remove_or_shutdown == 1)
++		return size;
++	if (cdev == NULL || g_client == NULL)
++		return -ENODEV;
++	if (led_sysfs_is_disabled(cdev))
++		return -EBUSY;
++	if (sscanf(buf, "%u %u %u", &r, &g, &b) != 3 || r > 255 || g > 255 || b > 255)
++		return -EINVAL;
++	addr = get_led_addr_by_name(cdev->name);
++	if (addr < 0 || addr >= LED_COUNT)
++		return -EINVAL;
++	ret = do_rgb_set(addr, r, g, b);
++	return ret < 0 ? ret : size;
++}
++static DEVICE_ATTR(rgb, 0200, NULL, rgb_set);
++
++/*
++ * Local addition: what the controller really shows, read back over I2C (the same read the driver
++ * does at load): "mode brightness R G B", mode 0 off, 1 on, 2 blink, 3 breath. Lets userspace see
++ * and repair an LED whose command was lost.
++ */
++static ssize_t state_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct led_classdev *cdev = dev_get_drvdata(dev);
++	u8 data[16] = {0};
++	int addr, ret, i, num = 0;
++
++	if (remove_or_shutdown == 1 || cdev == NULL || g_client == NULL)
++		return -ENODEV;
++	addr = get_led_addr_by_name(cdev->name);
++	if (addr < 0 || addr >= LED_COUNT)
++		return -EINVAL;
++	usleep_range(5000, 8000);
++	mutex_lock(&i2cmutex);
++	ret = i2c_smbus_read_i2c_block_data(g_client, addr + 0x81, 11, data);
++	mutex_unlock(&i2cmutex);
++	if (ret != 11)
++		return -EIO;
++	for (i = 0; i < 9; i++)
++		num += data[i];
++	if (data[9] != (u8)(num >> 8) || data[10] != (u8)num || data[0] > RUN_STATE_BREATH)
++		return -EIO;
++	return sysfs_emit(buf, "%u %u %u %u %u\n", data[0], data[1], data[2], data[3], data[4]);
++}
++static DEVICE_ATTR(state, 0444, state_show, NULL);
++MODULE_INFO(ugreen_rgb, "3");
++
+ static struct attribute *ht32f52231_attrs[] = {
+ 	&dev_attr_color.attr,
++	&dev_attr_rgb.attr,
++	&dev_attr_state.attr,
+ 	NULL
+ };
+ ATTRIBUTE_GROUPS(ht32f52231);

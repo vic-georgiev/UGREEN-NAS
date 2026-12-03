@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAS Panel</title>
+<link rel="icon" href="data:,">
+<style>
+  /* Styled after the TrueNAS dark dashboard */
+  :root {
+    --bg: #1b1e27; --card: #262a35; --edge: #343947; --ink: #d7d9de; --muted: #8b909c; --grid: #313543;
+    --bar: #d6a66d; --fan: #a78bfa; --accent: #6f9ce8;
+    --ok: #4cb879; --warm: #d6a66d; --hot: #e8834a; --crit: #e45757;
+    --left: #8b6fd6; --right: #3aa6b9;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 "Titillium Web", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 28px; padding: 14px 28px; border-bottom: 1px solid var(--edge);
+           flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  nav { display: flex; gap: 4px; }
+  nav button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; padding: 6px 14px;
+               border-radius: 6px; cursor: pointer; }
+  nav button.on { background: var(--card); color: var(--ink); }
+  #status { margin-left: auto; color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.stale { background: var(--crit); }
+  main { padding: 24px 28px; display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+         max-width: 1500px; }
+  .card { background: var(--card); border: 1px solid var(--edge); border-radius: 4px; padding: 20px 24px; }
+  .card.wide { grid-column: 1 / -1; }
+  .card h2 { font-size: 24px; margin: 0 0 14px; font-weight: 600; color: var(--ink); }
+  .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 3px; }
+  .seg button { border: 0; background: none; font: inherit; font-size: 15px; color: var(--muted); padding: 7px 22px;
+                border-radius: 4px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .pending { color: var(--warm); font-size: 13px; }
+  .errors { color: var(--crit); font-size: 13px; white-space: pre-line; }
+  .why { font-size: 13px; color: var(--muted); margin-top: 6px; display: grid; gap: 2px; }
+  .why b { color: var(--ink); font-weight: 600; }
+  svg.chart { width: 100%; height: 230px; display: block; }
+  svg.chart text { fill: var(--muted); font-size: 13px; font-family: inherit; }
+  svg.chart text.v { fill: var(--ink); font-size: 12px; }
+  .zonebar { display: flex; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .zonebar span::before { content: ""; display: inline-block; width: 18px; height: 4px; border-radius: 2px;
+                          background: var(--c); vertical-align: middle; margin-right: 6px; }
+  input[type=range] { width: 260px; accent-color: var(--accent); }
+  button.save { border: 0; background: var(--accent); color: #fff; font: inherit; font-weight: 600;
+                padding: 8px 20px; border-radius: 4px; cursor: pointer; }
+  button.save:disabled { opacity: .4; cursor: default; }
+  .val { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 54px; display: inline-block; }
+  .fancurves { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  .fc h3 { margin: 0; font-size: 17px; font-weight: 600; }
+  .fc .sub { color: var(--muted); font-size: 13px; min-height: 18px; }
+  .fc svg { width: 100%; height: 240px; display: block; }
+  .fc svg text { fill: var(--muted); font-size: 11px; font-family: inherit; }
+  .fc svg text.lab { fill: var(--ink); font-size: 11px; }
+  .fc .keys { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .fc .keys span::before { content: ""; display: inline-block; width: 14px; height: 3px; background: var(--c);
+                           vertical-align: middle; margin-right: 5px; }
+  .thr { display: grid; grid-template-columns: 150px 1fr 60px; gap: 6px 14px; align-items: center;
+         padding: 10px 0; border-bottom: 1px solid var(--grid); }
+  .thr input { width: 100%; }
+  .thr .full { grid-column: 2 / 4; margin-top: -4px; }
+  select { background: var(--bg); color: var(--ink); border: 1px solid var(--edge); border-radius: 4px;
+           font: inherit; padding: 5px 8px; }
+  .ledrow { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; padding: 12px 0;
+            border-bottom: 1px solid var(--grid); }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+  .sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--edge); cursor: pointer; }
+  .sw.on { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+                         margin-right: 6px; background: var(--c); vertical-align: -1px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 560px) { main { grid-template-columns: 1fr; padding: 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>NAS Panel</h1>
+  <nav>
+    <button data-tab="cooling" class="on">Cooling</button>
+    <button data-tab="leds">LEDs</button>
+  </nav>
+  <div id="status"><span id="wd" class="hint"></span><span class="dot" id="dot"></span><span id="updated">connecting…</span></div>
+</header>
+
+<main id="cooling">
+  <section class="card wide">
+    <h2>Cooling Mode</h2>
+    <div class="row">
+      <div class="seg" id="modes">
+        <button data-mode="quiet">Quiet</button>
+        <button data-mode="auto">Auto</button>
+        <button data-mode="cool">Cool</button>
+        <button data-mode="custom" disabled>Custom</button>
+      </div>
+      <span class="hint" id="modehint"></span>
+      <span class="pending" id="modepending" hidden>applying…</span>
+    </div>
+    <div class="errors" id="errors"></div>
+  </section>
+
+  <section class="card">
+    <h2>Drive Temperature Per Bay</h2>
+    <svg class="chart" id="c-bays"></svg>
+    <div class="zonebar"><span style="--c:var(--left)">left fan: bays 1–3</span>
+      <span style="--c:var(--right)">right fan: bays 6–8</span><span style="--c:linear-gradient(90deg, var(--left) 50%, var(--right) 50%)">both fans: bays 4–5</span></div>
+  </section>
+
+  <section class="card">
+    <h2>CPU, Memory &amp; SSD Temperature</h2>
+    <svg class="chart" id="c-other"></svg>
+  </section>
+
+  <section class="card">
+    <h2>Fan Speed</h2>
+    <svg class="chart" id="c-fans"></svg>
+    <div class="why" id="why"></div>
+  </section>
+
+  <section class="card">
+    <h2>Thresholds</h2>
+    <p class="hint">The temperature at which each part starts speeding up its fans. Dashed lines in the charts show them.</p>
+    <div class="thr" data-part="hdd"><div><b>Hard drives</b><div class="hint now"></div></div>
+      <input type="range" step="1"><span class="val"></span><div class="hint full"></div></div>
+    <div class="thr" data-part="ssd"><div><b>SSDs</b><div class="hint now"></div></div>
+      <input type="range" step="1"><span class="val"></span><div class="hint full"></div></div>
+    <div class="row" style="margin-top:14px">
+      <button class="save" id="thrsave" disabled>Save</button>
+      <span class="pending" id="thrpending" hidden>applying…</span>
+    </div>
+  </section>
+  <section class="card wide">
+    <h2>Fan Curves</h2>
+    <div class="fancurves" id="fancurves"></div>
+    <p class="hint">Each fan has a curve per part it watches. The shaded area shows how far a part has climbed its
+      curve right now, ending at its current temperature and the fan speed it asks for. Parts still below their
+      threshold show as a bar along the bottom up to their temperature. The fan runs at the highest speed any of its
+      parts asks for (shown under the fan's name). Hover a dot for every sensor in that part.</p>
+  </section>
+</main>
+
+<main id="leds" hidden>
+  <section class="card">
+    <h2>Front LEDs</h2>
+    <div class="ledrow"><div>Lights</div>
+      <div class="row">
+        <div class="seg" id="ledmode">
+          <button data-m="on">On</button><button data-m="night">Night</button><button data-m="off">Off</button>
+        </div>
+        <span class="hint" id="ledmodehint"></span>
+      </div></div>
+    <div class="ledrow" id="nightrow"><div>Night hours</div>
+      <div class="row"><select id="nstart"></select><span class="hint">to</span><select id="nend"></select></div></div>
+    <div class="ledrow"><div>Power LED alerts</div>
+      <label class="row" style="gap:8px; cursor:pointer"><input type="checkbox" id="palerts">
+        <span class="hint">yellow while TrueNAS has a warning, red for a critical alert</span></label></div>
+    <div class="ledrow"><div>Power</div><div class="swatches" data-key="led_power"></div></div>
+    <div class="ledrow"><div>Network at 10G</div><div class="swatches" data-key="led_network_10g"></div></div>
+    <div class="ledrow"><div>Disks</div><div class="swatches" data-key="led_disk"></div></div>
+    <div class="ledrow"><div>Disk brightness when idle</div>
+      <div class="row"><input type="range" id="idle" step="5"><span class="val" id="idleval"></span>
+      <span class="hint">100% while the drive is busy</span></div></div>
+    <div class="row" style="margin-top:16px">
+      <button class="save" id="ledsave" disabled>Save</button>
+      <span class="pending" id="ledpending" hidden>applying…</span>
+    </div>
+  </section>
+  <section class="card">
+    <h2>What The Colors Mean</h2>
+    <p class="hint">Network LED below 10G (off with no link):</p>
+    <div class="legend">
+      <span style="--c:#3b82f6">5G blue</span><span style="--c:#06b6d4">2.5G cyan</span>
+      <span style="--c:#eab308">1G yellow</span><span style="--c:#ef4444">under 1G red (check the cable)</span>
+    </div>
+    <p class="hint">Disk LEDs: <b style="color:#eab308">yellow</b> = warning (drive at 50 °C, or SMART sector counts above zero),
+      <b style="color:#ef4444">red</b> = error (ZFS reports the drive faulted or with errors, SMART failed, or 55 °C).</p>
+    <p class="hint">Power LED: <b style="color:#eab308">yellow</b> while TrueNAS shows a warning alert,
+      <b style="color:#ef4444">red</b> for an error or critical alert (if Power LED alerts is on). Problem colors show
+      in every mode, including Night and Off.</p>
+    <p class="hint">Colors other than white, red, green, blue and orange need the rebuilt LED driver
+      (build.sh with rgb.patch); until then they show as the nearest of those five.</p>
+  </section>
+</main>
+
+<script>
+const COLORS = {white:"#ffffff", green:"#22c55e", blue:"#3b82f6", cyan:"#06b6d4", yellow:"#eab308",
+                orange:"#f97316", purple:"#a855f7", red:"#ef4444", pink:"#ec4899"};
+const MODE_HINT = {quiet: "quietest, drives around 43–44 °C",
+                   auto: "drives around 41–42 °C",
+                   cool: "loudest, drives around 38–39 °C"};
+const SVGNS = "http://www.w3.org/2000/svg";
+const LED_KEYS = ["led_power", "led_network_10g", "led_disk", "led_disk_idle_pct",
+                  "led_mode", "led_night_start", "led_night_end", "led_power_alerts"];
+let opts = null, last = null, draft = {}, lastOk = 0;
+const pendingSince = {};
+function showPending(id, isPending) {   // "applying…" for 20 s, then point at the log
+  const e = $(id);
+  if (!isPending) { delete pendingSince[id]; e.hidden = true; return; }
+  pendingSince[id] ??= Date.now();
+  e.hidden = false;
+  e.textContent = Date.now() - pendingSince[id] < 20000 ? "applying…"
+    : "not applied yet: check sudo journalctl -u nas-panel-apply";
+}
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls;
+                                 if (text !== undefined) e.textContent = text; return e; };
+
+function tempColor(kind, t) {
+  const lim = {drive: [42, 46, 50], ram: [55, 62, 70], ssd: [55, 65, 72], cpu: [70, 80, 90], board: [40, 45, 50]}[kind]
+              || [60, 70, 80];
+  return t >= lim[2] ? "var(--crit)" : t >= lim[1] ? "var(--hot)" : t >= lim[0] ? "var(--warm)" : "var(--bar)";
+}
+
+/* Bar chart in the TrueNAS dashboard style: 0-100 axis, grid, one bar per item, value on top. */
+function barChart(svg, items, opts = {}) {
+  const W = svg.clientWidth || 600, H = 230, L = 44, R = 10, T = 18, B = 34;
+  const max = opts.max ?? 100, step = opts.step ?? 20;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.replaceChildren();
+  const add = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text;
+    svg.append(e); return e; };
+  const y = v => T + (H - T - B) * (1 - Math.min(v, max) / max);
+  for (let v = 0; v <= max; v += step) {
+    add("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)"});
+    add("text", {x: L - 8, y: y(v) + 4, "text-anchor": "end"}, v);
+  }
+  const n = Math.max(items.length, 1), slot = (W - L - R) / n, bw = Math.min(30, slot * 0.45);
+  items.forEach((it, i) => {
+    const cx = L + slot * (i + 0.5);
+    add("line", {x1: L + slot * i, x2: L + slot * i, y1: T, y2: H - B, stroke: "var(--grid)"});
+    if (it.zone) {  // strip under the bar: which fan(s) cool this item; two colors = both fans
+      const zones = [].concat(it.zone), zw = (slot - 4) / zones.length;
+      zones.forEach((z, k) => add("rect", {x: L + slot * i + 2 + k * zw, width: zw, y: H - B + 2, height: 3, fill: z}));
+    }
+    if (it.mark) {  // dashed line: where this part starts speeding up its fan
+      add("line", {x1: cx - slot * 0.4, x2: cx + slot * 0.4, y1: y(it.mark), y2: y(it.mark),
+                   stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": "4 3", opacity: 0.7});
+    }
+    if (it.value !== null && it.value !== undefined) {
+      add("rect", {x: cx - bw / 2, width: bw, y: y(it.value), height: Math.max(1, H - B - y(it.value)),
+                   fill: it.color || "var(--bar)", rx: 2});
+      add("text", {x: cx, y: y(it.value) - 5, "text-anchor": "middle", class: "v"}, it.text ?? Math.round(it.value));
+    } else add("text", {x: cx, y: H - B - 6, "text-anchor": "middle"}, "–");
+    add("text", {x: cx, y: H - 10, "text-anchor": "middle"}, it.label);
+  });
+}
+
+const SRC_STYLE = {disks_left: ["Drives", "#d6a66d"], disks_right: ["Drives", "#d6a66d"], nvme: ["SSDs", "#6f9ce8"],
+                   ram: ["Memory", "#4cb879"], cpu: ["CPU", "#e45757"], cpu_assist: ["CPU", "#e45757"],
+                   board: ["Board", "#9aa1ab"]};
+const SRC_PART = {disks_left: "hdd", disks_right: "hdd", nvme: "ssd", ram: "ram", cpu_assist: "cpu"};
+function shortLabel(l) {
+  if (l.startsWith("Bay ")) return l.slice(4);
+  if (l.startsWith("RAM")) return "RAM";
+  if (/patriot|p320/i.test(l)) return "Boot";
+  if (/wd|wdc|sn550/i.test(l)) return "Apps";
+  return l;
+}
+function srcCurve(src) {   // a moved (unsaved) threshold slider previews its new curve
+  const part = SRC_PART[src.key];
+  if (part && ((part + "_start_c") in draft)) return curvePoints(part);
+  return src.curve;
+}
+function curvePoints(part) {
+  const t = thr(part);
+  return opts.thresholds[part].shape.map(([dt, pwm]) => [t + dt, pwm]);
+}
+function onCurve(pts, t) {        // pwm the curve asks for at temperature t (0 below its start)
+  if (t < pts[0][0]) return 0;
+  for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) {
+    const [t0, v0] = pts[i - 1], [t1, v1] = pts[i]; return v0 + (v1 - v0) * (t - t0) / (t1 - t0); }
+  return 255;
+}
+function fanCurveChart(fan) {
+  const box = el("div", "fc");
+  box.append(el("h3", null, fan.name.replace(" (SYS1)", "").replace(" (SYS2)", "")));
+  const top = fan.wants[0];
+  box.append(el("div", "sub", (fan.rpm === null ? "" : `${fan.rpm} rpm · `) + `${fan.pct}% · `
+    + (!fan.controlled ? "not under fan control" : top && top.pwm > (last.min_pwm || 51)
+       ? `set by ${top.hottest} ${top.temp.toFixed(0)} °C` : "minimum speed")));
+  const svg = document.createElementNS(SVGNS, "svg"); box.append(svg);
+  const keys = el("div", "keys"); box.append(keys);
+
+  const srcs = fan.sources.map(src => ({...src, pts: srcCurve(src),
+                                        hot: Math.max(...src.readings.map(r => r.temp))}));
+  const X0 = Math.floor((Math.min(...srcs.map(s => s.hot), ...srcs.map(s => s.pts[0][0])) - 4) / 5) * 5;
+  const X1 = Math.ceil((Math.max(...srcs.map(s => s.pts[s.pts.length - 1][0]), ...srcs.map(s => s.hot)) + 3) / 5) * 5;
+  const W = 420, H = 240, L = 40, R = 10, T = 14, B = 26;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const add = (tag, attrs, text) => { const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text;
+    svg.append(e); return e; };
+  const x = t => L + (W - L - R) * (Math.min(Math.max(t, X0), X1) - X0) / (X1 - X0);
+  const y = pct => T + (H - T - B) * (1 - pct / 100);
+  const pctOf = v => v * 100 / 255;
+
+  for (let p = 0; p <= 100; p += 25) {
+    add("line", {x1: L, x2: W - R, y1: y(p), y2: y(p), stroke: "var(--grid)"});
+    add("text", {x: L - 6, y: y(p) + 4, "text-anchor": "end"}, p + "%");
+  }
+  const step = X1 - X0 > 40 ? 10 : 5;
+  for (let t = Math.ceil(X0 / step) * step; t <= X1; t += step)
+    add("text", {x: x(t), y: H - 8, "text-anchor": "middle"}, t + "°");
+
+  const line = pts => pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t)},${y(pctOf(v))}`).join(" ");
+  const tip = (node, text) => { const t = document.createElementNS(SVGNS, "title"); t.textContent = text; node.append(t); };
+  const below = [];
+  srcs.forEach(s => {
+    const [name, color] = SRC_STYLE[s.key] || [s.name, "#9aa1ab"];
+    const sensors = s.readings.map(r => `${r.label} ${r.temp.toFixed(0)} °C`).join(", ");
+    add("path", {d: line([...s.pts, [X1, 255]]), fill: "none", stroke: color, "stroke-width": 1.5, opacity: 0.45});
+    const v = s.hot >= s.pts[0][0] ? onCurve(s.pts, s.hot) : null;
+    if (v !== null) {        // climbing: fill under the curve up to the current temperature
+      const climbed = [...s.pts.filter(([t]) => t < s.hot), [s.hot, v]];
+      // shade the whole temperature range so far: flat at the curve's first speed, then up the curve
+      const area = [[X0, s.pts[0][1]], ...climbed];
+      add("path", {d: `${line(area)} L${x(s.hot)},${y(0)} L${x(X0)},${y(0)} Z`, fill: color, opacity: 0.22});
+      add("path", {d: line(climbed), fill: "none", stroke: color, "stroke-width": 3});
+      tip(add("circle", {cx: x(s.hot), cy: y(pctOf(v)), r: 5, fill: color, stroke: "var(--card)", "stroke-width": 2}), sensors);
+      const right = x(s.hot) < W - 90;
+      add("text", {x: x(s.hot) + (right ? 8 : -8), y: y(pctOf(v)) + 4, "text-anchor": right ? "start" : "end",
+                   class: "lab"}, `${s.hot.toFixed(0)}° → ${Math.round(pctOf(v))}%`);
+    } else below.push([s, color, sensors]);
+    const k = el("span", null, `${name} ${s.hot.toFixed(0)} °C` + (v === null ? " (below threshold)" : ""));
+    k.style.setProperty("--c", color); keys.append(k);
+  });
+  below.forEach(([s, color, sensors], i) => {   // still under its threshold: a bar along the bottom up to its temperature
+    const by = y(0) - 4 - i * 6;
+    add("rect", {x: x(X0), y: by, width: Math.max(0, x(s.hot) - x(X0)), height: 4, fill: color, opacity: 0.6, rx: 2});
+    tip(add("circle", {cx: x(s.hot), cy: by + 2, r: 4, fill: color}), sensors + ` (starts at ${s.pts[0][0]} °C)`);
+  });
+  return box;
+}
+function renderFanCurves() {
+  const box = $("fancurves"); box.replaceChildren();
+  for (const fan of last.fans) if (fan.sources?.length) box.append(fanCurveChart(fan));
+}
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  $("cooling").hidden = b.dataset.tab !== "cooling";
+  $("leds").hidden = b.dataset.tab !== "leds";
+  if (last) render();
+});
+
+async function save(patch, pendingId) {
+  const r = await fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"},
+                                         body: JSON.stringify(patch)});
+  const j = await r.json();
+  if (!r.ok) { alert(j.error || "Could not save"); return; }
+  if (pendingId) { delete pendingSince[pendingId]; showPending(pendingId, true); }
+  draft = {};
+  poll();
+}
+$("modes").querySelectorAll("button").forEach(b => b.onclick = () => save({mode: b.dataset.mode}, "modepending"));
+document.querySelectorAll(".thr").forEach(row => {
+  row.querySelector("input").oninput = e => { draft[row.dataset.part + "_start_c"] = +e.target.value; renderThresholds();
+                                             renderFanCurves(); };
+});
+$("thrsave").onclick = () => {
+  const p = {}; for (const k of ["hdd_start_c", "ssd_start_c"]) if (k in draft) p[k] = draft[k];
+  save(p, "thrpending");
+};
+$("idle").oninput = () => { draft.led_disk_idle_pct = +$("idle").value; renderLeds(); };
+for (const id of ["nstart", "nend"]) for (let h = 0; h < 24; h++) $(id).append(new Option(`${String(h).padStart(2, "0")}:00`, h));
+$("ledmode").querySelectorAll("button").forEach(b => b.onclick = () => { draft.led_mode = b.dataset.m; renderLeds(); });
+$("nstart").onchange = () => { draft.led_night_start = +$("nstart").value; renderLeds(); };
+$("nend").onchange = () => { draft.led_night_end = +$("nend").value; renderLeds(); };
+$("palerts").onchange = () => { draft.led_power_alerts = $("palerts").checked; renderLeds(); };
+$("ledsave").onclick = () => {
+  const p = {};
+  for (const k of LED_KEYS) if (k in draft) p[k] = draft[k];
+  save(p, "ledpending");
+};
+
+function renderModes() {
+  const applied = last.applied?.mode, requested = last.requested?.mode, cur = requested || applied;
+  $("modes").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.mode === cur));
+  $("modes").querySelector('[data-mode="custom"]').hidden = cur !== "custom";
+  $("modehint").textContent = cur === "custom" ? `drive threshold set by hand (${thr("hdd")} °C)`
+    : `${MODE_HINT[cur] || ""} · drive threshold ${opts.modes[cur]} °C`;
+  showPending("modepending", !!requested && requested !== applied);
+}
+
+function renderCharts() {
+  const bays = [];
+  for (let i = 1; i <= 8; i++) {
+    const t = last.bays[i];
+    // zone strip under each bay: left fan only, right fan only, or both (bays 4-5)
+    bays.push({label: i, value: t ?? null, color: t === undefined ? null : tempColor("drive", t),
+               mark: thr("hdd"),
+               zone: i <= 3 ? "var(--left)" : i >= 6 ? "var(--right)" : ["var(--left)", "var(--right)"]});
+  }
+  barChart($("c-bays"), bays);
+
+  const order = {cpu: 0, ram: 1, ssd: 2, board: 3, other: 4};
+  const short = s => s.kind === "cpu" ? "CPU" : s.kind === "board" ? "Board"
+    : s.kind === "ram" ? "RAM " + s.name.replace("RAM ", "")
+    : /patriot|p320/i.test(s.name) ? "Boot SSD" : /wd|wdc|sn550/i.test(s.name) ? "Apps SSD" : s.name.slice(0, 10);
+  barChart($("c-other"), [...last.sensors].sort((a, b) => order[a.kind] - order[b.kind])
+    .map(s => ({label: short(s), value: s.temp, color: tempColor(s.kind, s.temp),
+                mark: {cpu: thr("cpu"), ram: thr("ram"), ssd: thr("ssd")}[s.kind]})));
+
+  barChart($("c-fans"), last.fans.map(f => ({label: f.name.replace(" (SYS1)", "").replace(" (SYS2)", ""),
+    value: f.pct, color: "var(--fan)", text: f.rpm === null ? `${f.pct}%` : `${f.rpm} rpm`})));
+
+  const why = $("why"); why.replaceChildren();
+  for (const f of last.fans) {
+    const line = el("div");
+    if (!f.controlled) line.textContent = `${f.name}: not under fan control (BIOS automatic). Is ugreen-fan running?`;
+    else if (f.wants.length && f.wants[0].pwm > 51) {
+      const top = f.wants[0];
+      line.append(`${f.name}: set by `, el("b", null, `${top.hottest} ${top.temp.toFixed(1)} °C`), ` (${top.source})`);
+      if (f.pwm > top.pwm + 2) line.append(" · easing down after it cooled");
+    } else line.textContent = `${f.name}: minimum speed, everything it watches is cool`;
+    why.append(line);
+  }
+}
+
+function thr(part) {
+  return draft[part + "_start_c"] ?? last.requested?.[part + "_start_c"] ?? last.applied?.[part + "_start_c"]
+         ?? opts.thresholds[part].default;
+}
+function renderThresholds() {
+  const hottest = kind => Math.max(...last.sensors.filter(s => s.kind === kind).map(s => s.temp), -Infinity);
+  const now = {hdd: Math.max(...Object.values(last.bays), -Infinity), ssd: hottest("ssd")};
+  let changed = false, pending = false;
+  document.querySelectorAll(".thr").forEach(row => {
+    const part = row.dataset.part, key = part + "_start_c", t = opts.thresholds[part], v = thr(part);
+    const input = row.querySelector("input");
+    input.min = t.range[0]; input.max = t.range[1];
+    if (document.activeElement !== input) input.value = v;
+    row.querySelector(".val").textContent = v + " °C";
+    row.querySelector(".now").textContent = isFinite(now[part]) ? `hottest now ${now[part].toFixed(0)} °C` : "";
+    row.querySelector(".full").textContent = `fans start at ${v} °C, full speed at ${v + t.full_at} °C`
+      + (part === "hdd" ? " · drives are rated to 60 °C" : " · your SSDs slow themselves down in the 70s");
+    if (key in draft && draft[key] !== (last.requested?.[key] ?? last.applied?.[key])) changed = true;
+    if (last.requested?.[key] !== undefined && last.requested[key] !== last.applied?.[key]) pending = true;
+  });
+  $("thrsave").disabled = !changed;
+  showPending("thrpending", pending);
+}
+
+function renderLeds() {
+  const cur = {...last.applied, ...last.requested, ...draft};
+  document.querySelectorAll(".swatches").forEach(box => {
+    const key = box.dataset.key;
+    if (!box.childElementCount) for (const c of opts.colors) {
+      const s = el("div", "sw"); s.title = c; s.style.background = COLORS[c]; s.dataset.c = c;
+      s.onclick = () => { draft[key] = c; renderLeds(); };
+      box.append(s);
+    }
+    box.querySelectorAll(".sw").forEach(s => s.classList.toggle("on", s.dataset.c === cur[key]));
+  });
+  $("idle").min = opts.idle_range[0]; $("idle").max = opts.idle_range[1];
+  if (document.activeElement !== $("idle")) $("idle").value = cur.led_disk_idle_pct ?? 40;
+  $("idleval").textContent = (cur.led_disk_idle_pct ?? 40) + "%";
+  const m = cur.led_mode ?? "on";
+  $("ledmode").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  $("ledmodehint").textContent = {on: "normal", night: "dark during night hours, power LED dimmed",
+                                  off: "all dark"}[m] + " · yellow and red problem colors always show";
+  $("nightrow").hidden = m !== "night";
+  if (document.activeElement !== $("nstart")) $("nstart").value = cur.led_night_start ?? 22;
+  if (document.activeElement !== $("nend")) $("nend").value = cur.led_night_end ?? 7;
+  $("palerts").checked = cur.led_power_alerts ?? true;
+  const keys = LED_KEYS;
+  $("ledsave").disabled = !keys.some(k => k in draft && draft[k] !== last.requested?.[k]);
+  showPending("ledpending", keys.some(k => last.requested?.[k] !== undefined && last.applied?.[k] !== undefined
+                                           && last.requested[k] !== last.applied[k]));
+}
+
+function render() {
+  $("errors").textContent = (last.errors || []).join("\n");
+  const wd = last.watchdog;
+  $("wd").textContent = !wd ? "watchdog: off" : wd.state === "active" ? `watchdog: armed (${wd.timeout} s)`
+                                                   : "watchdog: loaded, not held";
+  $("wd").title = "Hardware watchdog: reboots the NAS if the system freezes for longer than the timeout";
+  renderModes(); renderThresholds(); renderLeds();
+  if (!$("cooling").hidden) { renderCharts(); renderFanCurves(); }
+}
+async function poll() {
+  try {
+    if (!opts) opts = await (await fetch("/api/options")).json();
+    last = await (await fetch("/api/live", {cache: "no-store"})).json();
+    lastOk = Date.now();
+    render();
+  } catch (e) { /* the staleness dot shows it */ }
+}
+setInterval(() => {
+  const age = (Date.now() - lastOk) / 1000;
+  $("dot").classList.toggle("stale", age > 10);
+  $("updated").textContent = lastOk ? (age < 10 ? "live" : `no data for ${Math.round(age)} s`) : "connecting…";
+}, 1000);
+window.addEventListener("resize", () => last && render());
+poll(); setInterval(poll, 3000);
+</script>
+</body>
+</html>

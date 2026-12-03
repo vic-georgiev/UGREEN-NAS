@@ -1,0 +1,118 @@
+diff --git a/tests/test_config.py b/tests/test_config.py
+index 48a298e..46d3d3e 100644
+--- a/tests/test_config.py
++++ b/tests/test_config.py
+@@ -69,6 +69,22 @@ class ParseConfigTest(unittest.TestCase):
+     def test_optional_must_be_bool(self):
+         self.assert_invalid(lambda d: d["sources"]["cpu"].update(optional="yes"))
+ 
++    def test_bays_default_to_all(self):
++        self.assertEqual(parse_config(example()).sources[0].bays, ())
++
++    def test_bays_parsed_sorted_unique(self):
++        data = example()
++        data["sources"]["disks"]["bays"] = [5, 1, 4, 4]
++        self.assertEqual(parse_config(data).sources[0].bays, (1, 4, 5))
++
++    def test_bays_must_be_positive_integers(self):
++        for bad in ([0], ["1"], [True], 3, [1.5]):
++            with self.subTest(bad=bad):
++                self.assert_invalid(lambda d, bad=bad: d["sources"]["disks"].update(bays=bad))
++
++    def test_bays_only_for_drivetemp(self):
++        self.assert_invalid(lambda d: d["sources"]["cpu"].update(bays=[1]))
++
+     def test_wrong_type(self):
+         self.assert_invalid(lambda d: d.update(pwm="three"))
+ 
+diff --git a/tests/test_readings.py b/tests/test_readings.py
+index 2c79df3..b6814a1 100644
+--- a/tests/test_readings.py
++++ b/tests/test_readings.py
+@@ -39,6 +39,19 @@ class ReadSourceTest(unittest.TestCase):
+         self.sys.add("drivetemp", {"temp1_input": 48000}, block="sda", port="ata3")
+         self.assertEqual(read_source(disks(), self.root), {"bay1": 47.0, "bay3": 48.0})
+ 
++    def test_bays_limit_the_zone(self):
++        for port, temp in (("ata1", 41000), ("ata4", 44000), ("ata5", 45000), ("ata8", 39000)):
++            self.sys.add("drivetemp", {"temp1_input": temp}, block="sd" + port[-1], port=port)
++        left = Source("left", "drivetemp", 1, (1.0, 80.0), CURVE, bays=(1, 2, 3, 4, 5))
++        right = Source("right", "drivetemp", 1, (1.0, 80.0), CURVE, bays=(4, 5, 6, 7, 8))
++        self.assertEqual(read_source(left, self.root), {"bay1": 41.0, "bay4": 44.0, "bay5": 45.0})
++        self.assertEqual(read_source(right, self.root), {"bay4": 44.0, "bay5": 45.0, "bay8": 39.0})
++
++    def test_empty_zone_contributes_nothing(self):
++        self.sys.add("drivetemp", {"temp1_input": 47000}, block="sda", port="ata1")
++        zone = Source("right", "drivetemp", 1, (1.0, 80.0), CURVE, bays=(6, 7, 8))
++        self.assertEqual(read_source(zone, self.root), {})
++
+     def test_hot_added_disk_is_picked_up(self):
+         self.sys.add("drivetemp", {"temp1_input": 47000}, block="sda", port="ata1")
+         self.assertEqual(read_source(disks(), self.root), {"bay1": 47.0})
+diff --git a/ugreen_fan/config.py b/ugreen_fan/config.py
+index 464a407..bf3914b 100644
+--- a/ugreen_fan/config.py
++++ b/ugreen_fan/config.py
+@@ -23,6 +23,7 @@ class Source:
+     valid: tuple[float, float]
+     curve: Curve
+     optional: bool = False  # no hwmon of this driver is fine (hardware that may not be fitted)
++    bays: tuple[int, ...] = ()  # drivetemp only: limit to these bays (ATA ports); empty = all
+ 
+ 
+ @dataclass(frozen=True)
+@@ -144,6 +145,12 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
+     optional = raw.get("optional", False)
+     if not isinstance(optional, bool):
+         raise ConfigError(f"sources.{name}: optional must be true or false")
++    bays = raw.get("bays", [])
++    if (not isinstance(bays, list)
++            or not all(isinstance(b, int) and not isinstance(b, bool) and b >= 1 for b in bays)):
++        raise ConfigError(f"sources.{name}: bays must be a list of bay numbers (1, 2, ...)")
++    if bays and raw["driver"] != "drivetemp":
++        raise ConfigError(f"sources.{name}: bays only applies to driver = \"drivetemp\"")
+     return Source(
+         name=name,
+         driver=str(raw["driver"]),
+@@ -151,6 +158,7 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
+         valid=(float(low), float(high)),
+         curve=tuple((float(t), int(p)) for t, p in raw["curve"]),
+         optional=optional,
++        bays=tuple(sorted(set(bays))),
+     )
+ 
+ 
+diff --git a/ugreen_fan/readings.py b/ugreen_fan/readings.py
+index 4d2957e..fe2d2cf 100644
+--- a/ugreen_fan/readings.py
++++ b/ugreen_fan/readings.py
+@@ -10,7 +10,7 @@ DRIVETEMP_MODULE = Path("/sys/module/drivetemp")
+ 
+ def read_source(source: Source, root: Path = HWMON_ROOT) -> dict[str, float]:
+     if source.driver == "drivetemp":
+-        sensors = _bay_sensors(root)
++        sensors = _bay_sensors(root, source.bays)
+     else:
+         sensors = _driver_sensors(source, root)
+     temps = {label: read_temp(hwmon, source.channel) for label, hwmon in sensors.items()}
+@@ -21,8 +21,9 @@ def read_source(source: Source, root: Path = HWMON_ROOT) -> dict[str, float]:
+     return temps
+ 
+ 
+-def _bay_sensors(root: Path) -> dict[str, Path]:
++def _bay_sensors(root: Path, bays: tuple[int, ...] = ()) -> dict[str, Path]:
+     """Every SATA drive, labelled by its ATA port; USB disks have no ATA port and are skipped.
++    With `bays`, only those bays count (one fan cooling one zone of the drive cage).
+ 
+     Empty bays are fine (the source then adds nothing), but a missing drivetemp module
+     would hide hot disks, so that is an error.
+@@ -30,7 +31,8 @@ def _bay_sensors(root: Path) -> dict[str, Path]:
+     if not DRIVETEMP_MODULE.exists():
+         raise SensorError("drivetemp module is not loaded, disk temperatures are unknown")
+     ports = drivetemp_ports(root)
+-    return {f"bay{port.removeprefix('ata')}": hwmon for port, hwmon in sorted(ports.items())}
++    found = {int(port.removeprefix("ata")): hwmon for port, hwmon in ports.items()}
++    return {f"bay{bay}": hwmon for bay, hwmon in sorted(found.items()) if not bays or bay in bays}
+ 
+ 
+ def _driver_sensors(source: Source, root: Path) -> dict[str, Path]:
