@@ -78,6 +78,26 @@ UGOS has "Power On Automatically When Power Is Restored"; TrueNAS has no such se
 
 ## Panel
 
+- [ ] **Rework the LED tab** (Vic, 2026-12-03). Today only the 10G network color is a setting; the
+      lower speeds and the problem colors are fixed and only explained in "What The Colors Mean", so a
+      chosen color can collide with a fixed meaning (e.g. green for 10G). Three sections, each with
+      its own colors, brightness and legend built from the actual settings (no separate static list):
+  - **Global:** Lights On / Night / Off, night hours, power LED color and brightness, power LED
+    alerts (yellow warning / red critical).
+  - **Disks:** normal color, idle brightness, busy brightness (activity brightening as today),
+    warning and error colors, warning/error temperatures.
+  - **Network:** a color per link-speed tier (10G, 5G, 2.5G, 1G, below 1G), idle brightness, and
+    **activity brightening like the disks** (brighter while traffic flows, from
+    `/sys/class/net/<if>/statistics/{rx,tx}_bytes`; steady, never blinking).
+  - Show a warning when a chosen color equals one with another meaning (problem colors, other tiers).
+  - **Show the live LAN status** on the panel: each port's link state and negotiated speed, the
+    total the LED uses and the color it shows now. TrueNAS's dashboard shows link state but not the
+    negotiated speed.
+  - Keep `settings_model.py` the single source: defaults, validation, `leds.env` rendering and the
+    legend text all come from it; `ugreen-leds.py` reads the new keys (per-tier colors already exist
+    as `LED_NET_COLORS`; add `LED_NET_IDLE`/`LED_NET_BUSY`/`LED_NET_HOLD_MS`).
+  - UGOS is the reference for polish; match the TrueNAS look.
+
 - [ ] The app was installed as `nas-panei` (typo). Cosmetic: reinstall as `nas-panel` some day.
 - [ ] Memory ~22 MB, flat (measured over 900 requests): 11 MB Python, ~5 MB `http.server`, rest
       ugreen-fan imports. A hand-written HTTP server could save ~4 MB; probably not worth it.
