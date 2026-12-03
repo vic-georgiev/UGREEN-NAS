@@ -97,8 +97,11 @@ bash tests/build-led-patch.sh           # LED patch applies to UGREEN's source a
 
 ## Credits and licenses
 
-- Fan regulator: [tarasverq/ugreen-fan](https://github.com/tarasverq/ugreen-fan) (MIT), used
-  unmodified except for `ugreen-fan/zones.patch`. It builds [frankcrawford/it87](https://github.com/frankcrawford/it87) (GPL-2.0).
-- LED driver: UGREEN's GPL-2.0 [`leds-mcu-68a88.c`](https://github.com/ugreen-opensource/kernel-6.12),
-  downloaded at a pinned commit and checked against a SHA-256; `ugreen-leds/rgb.patch` is a patch to
-  that GPL-2.0 file.
+This repo's own code is under the [MIT License](LICENSE), with one exception:
+
+- `ugreen-leds/rgb.patch` modifies UGREEN's [`leds-mcu-68a88.c`](https://github.com/ugreen-opensource/kernel-6.12)
+  (`MODULE_LICENSE("GPL")`), so the patch and the module built from it are under the same GPL terms.
+  `build.sh` downloads that file at a pinned commit and checks it against a SHA-256.
+- Fan regulator: [tarasverq/ugreen-fan](https://github.com/tarasverq/ugreen-fan) (MIT), fetched at
+  a pinned commit and used unmodified except for `ugreen-fan/zones.patch`. It builds
+  [frankcrawford/it87](https://github.com/frankcrawford/it87) (GPL-2.0).

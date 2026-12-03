@@ -50,6 +50,12 @@ inside `ix-postinit`. Candidates, biggest first (see docs/hardware.md, "Boot"):
 - [ ] Memory ~22 MB, flat (measured over 900 requests): 11 MB Python, ~5 MB `http.server`, rest
       ugreen-fan imports. A hand-written HTTP server could save ~4 MB; probably not worth it.
 
+## Direct access for Claude
+
+- [ ] Let Claude Code on Vic's Mac reach the NAS over SSH (key-only login; sudo limited to the
+      commands it needs, enabled only while working). Then Claude can run the tests, read logs and
+      check results itself instead of Vic pasting output. Not set up yet.
+
 ## Known unknowns
 
 - [ ] Something on the NAS SIGKILLs the `docker` client when it is given a ~7.7 KB environment
@@ -57,4 +63,4 @@ inside `ix-postinit`. Candidates, biggest first (see docs/hardware.md, "Boot"):
       as a file; cause never identified. Keep large data out of `docker run -e`.
 - [ ] The watchdog has not been tested with a real hang (deliberately: a forced hang risks a dirty
       reboot during writes).
-- [ ] No license chosen for this repo's own code yet (Vic's decision).
+- [x] License: MIT for our code; rgb.patch follows the driver's GPL (see LICENSE).
