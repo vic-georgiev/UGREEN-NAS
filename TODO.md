@@ -14,6 +14,13 @@ inside `ix-postinit`. Candidates, biggest first (see docs/hardware.md, "Boot"):
       (carrier 0) or DHCP/IPv6 autoconfiguration waiting for a timeout. Likely fix is a TrueNAS
       network setting (static address, or removing/disabling the unused port's configuration),
       not code. Check the current TrueNAS 25.10 docs for the exact UI before suggesting steps.
+- [ ] **Apps failed at a cold boot (2026-12-03, after moving the NAS):** "Failed to configure docker
+      for Applications: Unable to determine default interface", so the panel app was down (fans,
+      LEDs and watchdog do not use Docker and kept working). The default route came up later
+      (`default via 192.168.1.1 dev enp87s0`); Apps > Configuration > Unset Pool / Choose Pool fixed
+      it. Likely the same root cause as the slow `ix-netif`: DHCP. Planned fix: static 192.168.1.10/24
+      with gateway 192.168.1.1 set in TrueNAS (System > Network, Test Changes / Save Changes), and no
+      DHCP on the unplugged enp88s0. Reboot test afterwards.
 - [ ] **Loader 11.7 s.** Probably the GRUB menu timeout plus loading from the boot SSD. Check
       whether TrueNAS exposes the GRUB timeout (it regenerates its GRUB config; do not hand-edit).
 - [ ] `ix-reporting` 13.5 s and `middlewared` 15.2 s are TrueNAS internals; only worth a look if
