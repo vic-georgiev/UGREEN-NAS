@@ -38,6 +38,24 @@ inside `ix-postinit`. Candidates, biggest first (see docs/hardware.md, "Boot"):
       automatic clean shutdown (for example any drive ≥ 58 C for 10 min) is not implemented.
 - [ ] Consider sending `zones.patch` (per-bay `bays = [...]` sources) upstream to tarasverq/ugreen-fan.
 
+## Power on after a power outage
+
+UGOS has "Power On Automatically When Power Is Restored"; TrueNAS has no such setting. Two ways:
+
+- [ ] **First try the BIOS option** (simplest, nothing to build). On a DXP6800 Pro (BIOS 5.27) it is
+      Advanced > Power Settings > Power Loss: Power Off / Power On / Last State; ugreen-nas-control
+      confirmed by cutting mains that with "Power On" the NAS starts by itself. Check the same menu on
+      the DXP8800 Plus, set it, then test once: shut down from TrueNAS, pull the plug, plug it back.
+- [ ] **Only if the BIOS option is missing or does not stick**, add it to our tools: the IT8613E holds
+      the choice in Super-I/O logical device 4, registers 0xF2/0xF4 (mode = F2 bit 5 << 2 | F4 bits 6:5;
+      1 = on, 3 = off, 7 = last). The BIOS resets these to "stay off" at every boot, so it must be
+      rewritten at every boot (a panel setting, written by start-panel-applier.sh **before**
+      it87_wdt is loaded, because both use the Super-I/O config ports). Register map and caveats:
+      ugreen-nas-control docs/power-on-ac.md (MIT), from UGREEN's GPL `ug_it86x-sio.c`. Not yet
+      confirmed on a DXP8800 Plus by anyone.
+- [ ] With a UPS (planned): TrueNAS shuts down on battery, but the NAS only powers back up if the
+      UPS actually cuts and restores power afterwards (NUT `shutdown.return`), so set that up together.
+
 ## After TrueNAS updates
 
 - [ ] Automate the module rebuild: at boot, if `modules/<running kernel>/` lacks `it87.ko` or
