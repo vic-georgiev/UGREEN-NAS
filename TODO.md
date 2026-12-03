@@ -21,22 +21,29 @@ inside `ix-postinit`. Candidates, biggest first (see docs/hardware.md, "Boot"):
 
 ## Fans and cooling
 
-- [ ] Clogged-filter warning: keep a daily baseline of fan rpm/PWM against drive temperature and
-      warn when the same PWM buys noticeably less cooling. Optional: a USB temperature probe
-      (TEMPer2) at the SYS1 intake to separate "filter clogged" from "pantry got warmer". History
-      is only wanted for this.
+- [ ] Clogged-filter warning. Design and sources: docs/research/cooling-psu-and-clog-detection.md.
+      Decide on the intake-air sensor first (USB probe at the SYS1 grille; check current prices).
+      Then: a one-line nightly record of (drive temp − intake temp) per zone with the fan PWMs, a
+      14-day baseline taken right after cleaning, a TrueNAS alert when the gap grows >2 C at the
+      same PWM. History is only wanted for this.
 - [ ] After the PSU baffle/duct is in place, rerun `tools/fan-matrix-test.py`
       (`sudo systemd-run --unit=fan-matrix --collect python3 -I <path>/fan-matrix-test.py`) and
       retune the zones/curves in `nas-panel/panel/config.template.toml`.
-- [ ] Upstream ugreen-fan recommends an hourly TrueNAS Cron Job running `ugreen-fan check` (alerts
-      when something is wrong). Not set up yet; decide whether the panel/alerts make it redundant.
+- [ ] Hourly `ugreen-fan check` Cron Job: `install.sh` now registers it (same entry as upstream's
+      `ugreen-fan install`). It raises a TrueNAS alert, so the power LED changes color, when a fan
+      reports 0 rpm, the regulator is stuck or in failsafe, or the it87 module is missing after a
+      TrueNAS update. Run `install.sh` once on the NAS to add it, then confirm it under Cron Jobs.
+- [ ] Decide what should happen if drives stay hot with all fans at full (failed fan, blocked
+      intake, hot pantry): today it is fans at 100 %, red LEDs at 55 C and TrueNAS's own alerts. An
+      automatic clean shutdown (for example any drive ≥ 58 C for 10 min) is not implemented.
 - [ ] Consider sending `zones.patch` (per-bay `bays = [...]` sources) upstream to tarasverq/ugreen-fan.
 
 ## After TrueNAS updates
 
 - [ ] Automate the module rebuild: at boot, if `modules/<running kernel>/` lacks `it87.ko` or
-      `leds-mcu-68a88.ko`, either build it (Docker is up by POSTINIT, but a build takes minutes and
-      needs internet) or raise a TrueNAS alert telling Vic to run `install.sh`. Today it is manual.
+      `leds-mcu-68a88.ko`, build it (Docker is up by POSTINIT, but a build takes minutes and needs
+      internet). Today it is manual; the hourly check above at least alerts for the fan module.
+      The LED service has no such alert yet.
 
 ## LEDs
 

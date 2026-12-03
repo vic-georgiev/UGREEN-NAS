@@ -39,6 +39,10 @@ Two TrueNAS **Init/Shutdown Scripts** (POSTINIT) start everything at boot:
 
 Nothing is rebuilt at boot: the modules are built once per kernel and only loaded at boot.
 
+An hourly TrueNAS **Cron Job** (`ugreen-fan check`, description `ugreen-fan`) raises a TrueNAS alert,
+which turns the power LED yellow/red, when a fan stops (0 rpm), the regulator is stuck or in
+failsafe, or the fan module is missing after a TrueNAS update.
+
 ## Install or update
 
 Requirements: TrueNAS 25.10 with the Apps service set up (Docker is used to build the two kernel
@@ -85,8 +89,9 @@ close, which disarms it); LEDs with the panel's Lights: Off.
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for the design, the hardware facts and the lessons learned, and
-[TODO.md](TODO.md) for open work. Tests run anywhere (no NAS, no root):
+See [CLAUDE.md](CLAUDE.md) for the design and the lessons learned, [docs/hardware.md](docs/hardware.md)
+for the measured hardware facts, [docs/research/](docs/research/) for the cooling, power-supply and
+clogged-filter research, and [TODO.md](TODO.md) for open work. Tests run anywhere (no NAS, no root):
 
 ```
 bash tests/setup-upstream.sh            # ugreen-fan at the pin + zones.patch, runs its 208 unit tests

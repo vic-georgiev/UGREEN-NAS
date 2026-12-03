@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Context for Claude working on this repo. Read README.md (what and how to install), docs/hardware.md
-(measured facts) and TODO.md (open work) before changing anything.
+(measured facts), docs/research/ (sourced background, e.g. clogged-filter detection design) and
+TODO.md (open work) before changing anything.
 
 ## The owner and how he works
 

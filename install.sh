@@ -75,6 +75,21 @@ print(json.dumps({'type': 'COMMAND', 'command': sys.argv[1], 'when': 'POSTINIT',
 ensure_init "$FAN/bin/ugreen-fan load" 60 "UGREEN fan regulator"
 ensure_init "$PANEL/start-panel-applier.sh" 90 "NAS panel applier, LEDs, hardware watchdog"
 
+step "hourly health check (System > Advanced Settings > Cron Jobs)"
+# ugreen-fan's own check: raises a TrueNAS alert (power LED turns yellow/red) when a fan reports
+# 0 rpm, the regulator is stuck or in failsafe, or the it87 module is missing after a TrueNAS update.
+# Same entry as upstream's 'ugreen-fan install' creates (description "ugreen-fan").
+if midclt call cronjob.query '[["description","=","ugreen-fan"]]' | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin) else 1)"; then
+    echo "registered: $FAN/bin/ugreen-fan check (hourly)"
+else
+    midclt call cronjob.create "$(python3 -c "
+import json, sys
+print(json.dumps({'user': 'root', 'command': sys.argv[1] + ' check', 'description': 'ugreen-fan',
+                  'schedule': {'minute': '07', 'hour': '*', 'dom': '*', 'month': '*', 'dow': '*'},
+                  'stdout': False, 'stderr': False, 'enabled': True}))" "$FAN/bin/ugreen-fan")" > /dev/null
+    echo "added:      $FAN/bin/ugreen-fan check (hourly, minute 7)"
+fi
+
 step "starting the panel applier, LEDs and watchdog"
 "$PANEL/start-panel-applier.sh"
 
