@@ -104,6 +104,10 @@ HWMON = Path(env("HWMON_ROOT", "/sys/class/hwmon"))
 ZPOOL = env("ZPOOL", "/usr/sbin/zpool")
 SMARTCTL = env("SMARTCTL", "/usr/sbin/smartctl")
 BAYS = range(1, 9)
+# Bay = position among the ATA ports of the internal SATA controller under each PCI root port.
+# Not Linux's ataN numbers: those count every controller, so an enclosure seen first shifts them.
+# Same map as [bay_map] in nas-panel/panel/config.template.toml.
+BAY_MAP = {"0000:00:1d.0": (1, 2, 3, 4), "0000:00:1d.2": (5, 6, 7, 8)}
 
 
 def log(msg: str) -> None:
@@ -216,16 +220,33 @@ ONE_WRITE = one_write_driver()
 
 
 # --- inputs -----------------------------------------------------------------------------
+def bay_of(device: Path) -> int | None:
+    """Bay of a disk from its resolved sysfs device path, or None when it is not in the drive cage."""
+    parts = device.parts
+    at = next((i for i, p in enumerate(parts) if re.fullmatch(r"ata\d+", p)), None)
+    if at is None:
+        return None
+    pci = [p for p in parts[:at] if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", p)]
+    if not pci or pci[0] not in BAY_MAP:
+        return None
+    try:
+        ports = sorted((e.name for e in Path(*parts[:at]).iterdir() if re.fullmatch(r"ata\d+", e.name)),
+                       key=lambda n: int(n[3:]))
+    except OSError:
+        return None
+    index, bays = ports.index(parts[at]), BAY_MAP[pci[0]]
+    return bays[index] if index < len(bays) else None
+
+
 def bay_disks() -> dict[int, str]:
     found = {}
     for dev in sorted(SYS_BLOCK.glob("sd*")):
         try:
-            path = (dev / "device").resolve(strict=True).as_posix()
+            bay = bay_of((dev / "device").resolve(strict=True))
         except OSError:
             continue
-        m = re.search(r"/ata(\d+)/", path)
-        if m and int(m.group(1)) in BAYS:
-            found[int(m.group(1))] = dev.name
+        if bay in BAYS:
+            found[bay] = dev.name
     return found
 
 

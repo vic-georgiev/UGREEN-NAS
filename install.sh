@@ -22,18 +22,21 @@ mkdir -p "$TOOLS"
 step() { printf '\n== %s\n' "$*"; }
 
 step "ugreen-fan (fan regulator, upstream $UPSTREAM_COMMIT + zones.patch)"
+fgit() { git -c safe.directory="$FAN" -C "$FAN" "$@"; }
 if [ ! -d "$FAN/.git" ]; then
     [ -e "$FAN" ] && { echo "$FAN exists but is not a git checkout; move it away first" >&2; exit 1; }
     git clone --quiet "$UPSTREAM_REPO" "$FAN"
-    git -c safe.directory="$FAN" -C "$FAN" checkout --quiet "$UPSTREAM_COMMIT"
+    fgit checkout --quiet "$UPSTREAM_COMMIT"
 fi
-if git -c safe.directory="$FAN" -C "$FAN" apply --reverse --check "$REPO/ugreen-fan/zones.patch" 2>/dev/null; then
+if fgit apply --reverse --check "$REPO/ugreen-fan/zones.patch" 2>/dev/null; then
     echo "zones.patch already applied"
-elif git -c safe.directory="$FAN" -C "$FAN" apply --check "$REPO/ugreen-fan/zones.patch" 2>/dev/null; then
-    git -c safe.directory="$FAN" -C "$FAN" apply "$REPO/ugreen-fan/zones.patch"
-    echo "zones.patch applied"
 else
-    echo "WARNING: zones.patch neither applied nor applicable; check 'git -C $FAN status'" >&2
+    # An older zones.patch (or none): reset the tracked files to the pinned upstream commit, then
+    # apply this one. Untracked files (config.toml, modules/) are kept.
+    fgit cat-file -e "$UPSTREAM_COMMIT^{commit}" 2>/dev/null || fgit fetch --quiet origin
+    fgit checkout --quiet --force "$UPSTREAM_COMMIT"
+    fgit apply "$REPO/ugreen-fan/zones.patch"
+    echo "zones.patch applied on $UPSTREAM_COMMIT"
 fi
 if [ ! -f "$FAN/modules/$KREL/it87.ko" ]; then
     echo "building the it87 fan-chip module for $KREL"

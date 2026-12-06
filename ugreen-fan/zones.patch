@@ -1,8 +1,8 @@
 diff --git a/tests/test_config.py b/tests/test_config.py
-index 48a298e..46d3d3e 100644
+index 48a298e..b21968a 100644
 --- a/tests/test_config.py
 +++ b/tests/test_config.py
-@@ -69,6 +69,22 @@ class ParseConfigTest(unittest.TestCase):
+@@ -69,6 +69,42 @@ class ParseConfigTest(unittest.TestCase):
      def test_optional_must_be_bool(self):
          self.assert_invalid(lambda d: d["sources"]["cpu"].update(optional="yes"))
  
@@ -19,6 +19,26 @@ index 48a298e..46d3d3e 100644
 +            with self.subTest(bad=bad):
 +                self.assert_invalid(lambda d, bad=bad: d["sources"]["disks"].update(bays=bad))
 +
++    def test_bay_map_attached_to_drivetemp_sources(self):
++        data = example()
++        data["bay_map"] = {"0000:00:1d.0": [1, 2, 3, 4], "0000:00:1d.2": [5, 6, 7, 8]}
++        config = parse_config(data)
++        disks = next(s for s in config.sources if s.driver == "drivetemp")
++        self.assertEqual(disks.bay_map, (("0000:00:1d.0", (1, 2, 3, 4)), ("0000:00:1d.2", (5, 6, 7, 8))))
++        self.assertTrue(all(s.bay_map == () for s in config.sources if s.driver != "drivetemp"))
++
++    def test_bay_map_rejects_bad_entries(self):
++        for bad in ({"1d.0": [1]}, {"0000:00:1d.0": []}, {"0000:00:1d.0": [0]},
++                    {"0000:00:1d.0": [1, 2], "0000:00:1d.2": [2, 3]}, [1, 2]):
++            with self.subTest(bad=bad):
++                self.assert_invalid(lambda d, bad=bad: d.update(bay_map=bad))
++
++    def test_zone_bays_must_be_mapped(self):
++        def setup(d):
++            d["bay_map"] = {"0000:00:1d.0": [1, 2, 3, 4]}
++            d["sources"]["disks"]["bays"] = [4, 5]
++        self.assert_invalid(setup)
++
 +    def test_bays_only_for_drivetemp(self):
 +        self.assert_invalid(lambda d: d["sources"]["cpu"].update(bays=[1]))
 +
@@ -26,10 +46,10 @@ index 48a298e..46d3d3e 100644
          self.assert_invalid(lambda d: d.update(pwm="three"))
  
 diff --git a/tests/test_readings.py b/tests/test_readings.py
-index 2c79df3..b6814a1 100644
+index 2c79df3..2e581a4 100644
 --- a/tests/test_readings.py
 +++ b/tests/test_readings.py
-@@ -39,6 +39,19 @@ class ReadSourceTest(unittest.TestCase):
+@@ -39,6 +39,49 @@ class ReadSourceTest(unittest.TestCase):
          self.sys.add("drivetemp", {"temp1_input": 48000}, block="sda", port="ata3")
          self.assertEqual(read_source(disks(), self.root), {"bay1": 47.0, "bay3": 48.0})
  
@@ -41,6 +61,36 @@ index 2c79df3..b6814a1 100644
 +        self.assertEqual(read_source(left, self.root), {"bay1": 41.0, "bay4": 44.0, "bay5": 45.0})
 +        self.assertEqual(read_source(right, self.root), {"bay4": 44.0, "bay5": 45.0, "bay8": 39.0})
 +
++    def test_bay_map_ignores_other_controllers_and_survives_renumbering(self):
++        # Vic's DXP8800 Plus with a Thunderbolt enclosure attached at boot: the enclosure's controller
++        # took ata1-5, so the internal ports became ata7-14 and "bay = ATA port" read the wrong drives.
++        tb = "pci0000:00/0000:00:07.0/0000:02:00.0/0000:03:00.0/0000:04:00.0"
++        left, right = "pci0000:00/0000:00:1d.0/0000:59:00.0", "pci0000:00/0000:00:1d.2/0000:5a:00.0"
++        for n in range(1, 6):
++            self.sys.add("drivetemp", {"temp1_input": 36000}, block=f"x{n}", port=f"{tb}/ata{n}")
++        temps = {7: 47000, 8: 47000, 9: 45000, 10: 44000, 11: 42000, 12: 41000, 13: 39000, 14: 38000}
++        for n, temp in temps.items():
++            self.sys.add("drivetemp", {"temp1_input": temp}, block=f"sd{n}",
++                         port=f"{left if n <= 10 else right}/ata{n}")
++        bay_map = (("0000:00:1d.0", (1, 2, 3, 4)), ("0000:00:1d.2", (5, 6, 7, 8)))
++        source = Source("disks", "drivetemp", 1, (1.0, 80.0), CURVE, bay_map=bay_map)
++        self.assertEqual(read_source(source, self.root), {
++            "bay1": 47.0, "bay2": 47.0, "bay3": 45.0, "bay4": 44.0,
++            "bay5": 42.0, "bay6": 41.0, "bay7": 39.0, "bay8": 38.0})
++        zone = Source("left", "drivetemp", 1, (1.0, 80.0), CURVE, bays=(1, 2, 3, 4, 5), bay_map=bay_map)
++        self.assertEqual(max(read_source(zone, self.root).values()), 47.0)
++
++    def test_bay_map_counts_empty_ports(self):
++        # bay = position among the controller's ATA ports, so an empty bay does not shift the others
++        ctrl = self.root / "devices" / "pci0000:00" / "0000:00:1d.0" / "0000:59:00.0"
++        (ctrl / "ata1").mkdir(parents=True)
++        (ctrl / "ata2").mkdir()
++        self.sys.add("drivetemp", {"temp1_input": 40000}, block="sda",
++                     port="pci0000:00/0000:00:1d.0/0000:59:00.0/ata3")
++        source = Source("disks", "drivetemp", 1, (1.0, 80.0), CURVE,
++                        bay_map=(("0000:00:1d.0", (1, 2, 3, 4)),))
++        self.assertEqual(read_source(source, self.root), {"bay3": 40.0})
++
 +    def test_empty_zone_contributes_nothing(self):
 +        self.sys.add("drivetemp", {"temp1_input": 47000}, block="sda", port="ata1")
 +        zone = Source("right", "drivetemp", 1, (1.0, 80.0), CURVE, bays=(6, 7, 8))
@@ -50,18 +100,70 @@ index 2c79df3..b6814a1 100644
          self.sys.add("drivetemp", {"temp1_input": 47000}, block="sda", port="ata1")
          self.assertEqual(read_source(disks(), self.root), {"bay1": 47.0})
 diff --git a/ugreen_fan/config.py b/ugreen_fan/config.py
-index 464a407..bf3914b 100644
+index 464a407..a6c361b 100644
 --- a/ugreen_fan/config.py
 +++ b/ugreen_fan/config.py
-@@ -23,6 +23,7 @@ class Source:
+@@ -1,11 +1,12 @@
+ """Loading and validation of config.toml."""
+ 
+ import tomllib
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from pathlib import Path
+ from typing import Any
+ 
+ from .curve import Curve
++from .hwmon import PCI_ADDRESS, BayMap
+ 
+ I2C_MIN, I2C_MAX = 0x03, 0x77  # usable 7-bit i2c addresses (the rest is reserved)
+ MAX_INTERVAL = 10  # the systemd watchdog is 30 s; three missed steps kill the service
+@@ -23,6 +24,8 @@ class Source:
      valid: tuple[float, float]
      curve: Curve
      optional: bool = False  # no hwmon of this driver is fine (hardware that may not be fitted)
-+    bays: tuple[int, ...] = ()  # drivetemp only: limit to these bays (ATA ports); empty = all
++    bays: tuple[int, ...] = ()  # drivetemp only: limit to these bays; empty = all
++    bay_map: BayMap = ()        # drivetemp only: from [bay_map]; empty = bay N is ATA port N
  
  
  @dataclass(frozen=True)
-@@ -144,6 +145,12 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
+@@ -75,7 +78,9 @@ def find_preset(model: str, presets: list[Path]) -> Path | None:
+ 
+ def parse_config(data: dict[str, Any]) -> Config:
+     try:
++        bay_map = _parse_bay_map(data)
+         sources = tuple(_parse_source(name, raw) for name, raw in data["sources"].items())
++        sources = tuple(replace(s, bay_map=bay_map) if s.driver == "drivetemp" else s for s in sources)
+         config = Config(
+             supported_models=tuple(str(m) for m in data["supported_models"]),
+             module_params=str(data.get("module_params", "")),
+@@ -118,6 +123,26 @@ def _parse_fans(data: dict[str, Any], all_sources: tuple[str, ...]) -> tuple[Fan
+     return tuple(fans)
+ 
+ 
++def _parse_bay_map(data: dict[str, Any]) -> BayMap:
++    """[bay_map]: "PCI root port" = [bays in the order of that controller's ATA ports]."""
++    raw = data.get("bay_map", {})
++    if not isinstance(raw, dict):
++        raise ConfigError('bay_map must be a table: "0000:00:1d.0" = [1, 2, 3, 4]')
++    seen: list[int] = []
++    out = []
++    for root_port, bays in raw.items():
++        if not PCI_ADDRESS.fullmatch(root_port):
++            raise ConfigError(f"bay_map: {root_port!r} is not a PCI address like 0000:00:1d.0")
++        if (not isinstance(bays, list) or not bays
++                or not all(isinstance(b, int) and not isinstance(b, bool) and b >= 1 for b in bays)):
++            raise ConfigError(f"bay_map {root_port}: must be a non-empty list of bay numbers")
++        seen += bays
++        out.append((root_port, tuple(bays)))
++    if len(seen) != len(set(seen)):
++        raise ConfigError("bay_map: a bay is listed more than once")
++    return tuple(out)
++
++
+ def _parse_i2c_devices(data: dict[str, Any]) -> tuple[I2cDevice, ...]:
+     raw_devices = data.get("i2c_devices", [])
+     if not isinstance(raw_devices, list) or not all(isinstance(raw, dict) for raw in raw_devices):
+@@ -144,6 +169,12 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
      optional = raw.get("optional", False)
      if not isinstance(optional, bool):
          raise ConfigError(f"sources.{name}: optional must be true or false")
@@ -74,7 +176,7 @@ index 464a407..bf3914b 100644
      return Source(
          name=name,
          driver=str(raw["driver"]),
-@@ -151,6 +158,7 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
+@@ -151,6 +182,7 @@ def _parse_source(name: str, raw: dict[str, Any]) -> Source:
          valid=(float(low), float(high)),
          curve=tuple((float(t), int(p)) for t, p in raw["curve"]),
          optional=optional,
@@ -82,36 +184,116 @@ index 464a407..bf3914b 100644
      )
  
  
+@@ -165,6 +197,9 @@ def _validate(config: Config) -> None:
+         raise ConfigError("hysteresis must not be negative")
+     for source in config.sources:
+         _validate_source(source)
++        mapped = {b for _, bays in source.bay_map for b in bays}
++        if mapped and set(source.bays) - mapped:
++            raise ConfigError(f"sources.{source.name}: bays {sorted(set(source.bays) - mapped)} are not in [bay_map]")
+     _validate_fans(config)
+ 
+ 
+diff --git a/ugreen_fan/hwmon.py b/ugreen_fan/hwmon.py
+index e713ed9..d448298 100644
+--- a/ugreen_fan/hwmon.py
++++ b/ugreen_fan/hwmon.py
+@@ -6,6 +6,8 @@ from pathlib import Path
+ 
+ HWMON_ROOT = Path("/sys/class/hwmon")
+ ATA_PORT = re.compile(r"ata\d+")
++PCI_ADDRESS = re.compile(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]")
++BayMap = tuple[tuple[str, tuple[int, ...]], ...]  # (PCI root port, bays in port order), ...
+ 
+ 
+ class SensorError(Exception):
+@@ -44,6 +46,47 @@ def drivetemp_ports(root: Path = HWMON_ROOT) -> dict[str, Path]:
+     return ports
+ 
+ 
++def _ata_number(name: str) -> int:
++    return int(name.removeprefix("ata"))
++
++
++def drivetemp_bays(root: Path = HWMON_ROOT, bay_map: BayMap = ()) -> dict[int, Path]:
++    """Bay → drivetemp hwmon.
++
++    Without `bay_map`, bay N is ATA port N. The kernel numbers ATA ports across every SATA
++    controller, so one that appears earlier (a Thunderbolt enclosure, a PCIe card) shifts them.
++    With `bay_map`, a drive counts only when its controller sits under one of the listed PCI root
++    ports; its bay is the controller's n-th ATA port (all of that controller's ports, empty ones
++    included, in order). Drives on any other controller are ignored.
++    """
++    if not bay_map:
++        return {_ata_number(port): hwmon for port, hwmon in drivetemp_ports(root).items()}
++    by_root = dict(bay_map)
++    found = {}
++    for hwmon in find_hwmon("drivetemp", root):
++        try:
++            path = (hwmon / "device").resolve(strict=True)
++        except OSError:
++            continue
++        parts = path.parts
++        at = next((i for i, p in enumerate(parts) if ATA_PORT.fullmatch(p)), None)
++        if at is None:
++            continue
++        pci = [p for p in parts[:at] if PCI_ADDRESS.fullmatch(p)]
++        if not pci or pci[0] not in by_root:
++            continue
++        controller = Path(*parts[:at])
++        try:
++            ports = sorted((e.name for e in controller.iterdir() if ATA_PORT.fullmatch(e.name)), key=_ata_number)
++        except OSError:
++            continue
++        index = ports.index(parts[at])
++        bays = by_root[pci[0]]
++        if index < len(bays):
++            found[bays[index]] = hwmon
++    return found
++
++
+ def read_int(path: Path) -> int:
+     try:
+         return int(path.read_text().strip())
 diff --git a/ugreen_fan/readings.py b/ugreen_fan/readings.py
-index 4d2957e..fe2d2cf 100644
+index 4d2957e..91492e4 100644
 --- a/ugreen_fan/readings.py
 +++ b/ugreen_fan/readings.py
-@@ -10,7 +10,7 @@ DRIVETEMP_MODULE = Path("/sys/module/drivetemp")
+@@ -3,14 +3,14 @@
+ from pathlib import Path
+ 
+ from .config import Source
+-from .hwmon import HWMON_ROOT, SensorError, drivetemp_ports, find_hwmon, read_temp
++from .hwmon import HWMON_ROOT, BayMap, SensorError, drivetemp_bays, find_hwmon, read_temp
+ 
+ DRIVETEMP_MODULE = Path("/sys/module/drivetemp")
+ 
  
  def read_source(source: Source, root: Path = HWMON_ROOT) -> dict[str, float]:
      if source.driver == "drivetemp":
 -        sensors = _bay_sensors(root)
-+        sensors = _bay_sensors(root, source.bays)
++        sensors = _bay_sensors(root, source.bays, source.bay_map)
      else:
          sensors = _driver_sensors(source, root)
      temps = {label: read_temp(hwmon, source.channel) for label, hwmon in sensors.items()}
-@@ -21,8 +21,9 @@ def read_source(source: Source, root: Path = HWMON_ROOT) -> dict[str, float]:
+@@ -21,16 +21,17 @@ def read_source(source: Source, root: Path = HWMON_ROOT) -> dict[str, float]:
      return temps
  
  
 -def _bay_sensors(root: Path) -> dict[str, Path]:
-+def _bay_sensors(root: Path, bays: tuple[int, ...] = ()) -> dict[str, Path]:
-     """Every SATA drive, labelled by its ATA port; USB disks have no ATA port and are skipped.
-+    With `bays`, only those bays count (one fan cooling one zone of the drive cage).
+-    """Every SATA drive, labelled by its ATA port; USB disks have no ATA port and are skipped.
++def _bay_sensors(root: Path, bays: tuple[int, ...] = (), bay_map: BayMap = ()) -> dict[str, Path]:
++    """Every SATA drive, labelled by its bay (see hwmon.drivetemp_bays); USB disks have no ATA port
++    and are skipped. With `bays`, only those bays count (one fan cooling one zone of the drive cage).
  
      Empty bays are fine (the source then adds nothing), but a missing drivetemp module
      would hide hot disks, so that is an error.
-@@ -30,7 +31,8 @@ def _bay_sensors(root: Path) -> dict[str, Path]:
+     """
      if not DRIVETEMP_MODULE.exists():
          raise SensorError("drivetemp module is not loaded, disk temperatures are unknown")
-     ports = drivetemp_ports(root)
+-    ports = drivetemp_ports(root)
 -    return {f"bay{port.removeprefix('ata')}": hwmon for port, hwmon in sorted(ports.items())}
-+    found = {int(port.removeprefix("ata")): hwmon for port, hwmon in ports.items()}
++    found = drivetemp_bays(root, bay_map)
 +    return {f"bay{bay}": hwmon for bay, hwmon in sorted(found.items()) if not bays or bay in bays}
  
  

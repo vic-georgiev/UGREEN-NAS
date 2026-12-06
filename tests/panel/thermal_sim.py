@@ -17,8 +17,15 @@ chip,_ = mk(0,"it8613","platform/it87.2608")
 for c in (2,3,4):
     (chip/f"pwm{c}").write_text("128\n"); (chip/f"pwm{c}_enable").write_text("2\n"); (chip/f"fan{c}_input").write_text("900\n")
 S = {}
+# Like the DXP8800 Plus: two 4-port SATA controllers under root ports 1d.0 (bays 1-4) and 1d.2 (bays
+# 5-8), plus a Thunderbolt enclosure probed first, which takes ata1-2 and must be ignored.
+ctrl = {1: "pci0000:00/0000:00:1d.0/0000:59:00.0", 2: "pci0000:00/0000:00:1d.2/0000:5a:00.0"}
 for b in range(1,9):
-    hw,_ = mk(b,"drivetemp",f"pci0000:00/ata{b}/host{b}/target/{b}:0:0:0"); S[f"bay{b}"]=(hw/"temp1_input",38.0)
+    port = b + 2
+    hw,_ = mk(b,"drivetemp",f"{ctrl[1 if b <= 4 else 2]}/ata{port}/host{port}/target/{port}:0:0:0"); S[f"bay{b}"]=(hw/"temp1_input",38.0)
+for i,port in ((20,1),(21,2)):
+    hw,_ = mk(i,"drivetemp",f"pci0000:00/0000:00:07.0/0000:04:00.0/ata{port}/host{port}/target/{port}:0:0:0")
+    (hw/"temp1_input").write_text("60000\n")
 for i,a in ((9,"50"),(10,"52")):
     hw,_ = mk(i,"spd5118",f"pci0000:00/i2c-0/0-00{a}"); S[f"ram{a}"]=(hw/"temp1_input",36.0)
 for i,(n,m) in ((11,("nvme0","WDC WDS500G2B0C-00PXH0")),(12,("nvme1","Patriot M.2 P320 256GB"))):

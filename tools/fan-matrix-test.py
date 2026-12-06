@@ -67,6 +67,24 @@ def read_c(path: Path) -> float | None:
 
 
 # --- sensor discovery ------------------------------------------------------------------
+# Same bay mapping as the fan service and LEDs: position on the internal controllers, not ataN.
+BAY_MAP = {"0000:00:1d.0": (1, 2, 3, 4), "0000:00:1d.2": (5, 6, 7, 8)}
+
+
+def bay_of(device: Path) -> int | None:
+    parts = device.parts
+    at = next((i for i, p in enumerate(parts) if re.fullmatch(r"ata\d+", p)), None)
+    if at is None:
+        return None
+    pci = [p for p in parts[:at] if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", p)]
+    if not pci or pci[0] not in BAY_MAP:
+        return None
+    ports = sorted((e.name for e in Path(*parts[:at]).iterdir() if re.fullmatch(r"ata\d+", e.name)),
+                   key=lambda n: int(n[3:]))
+    index, bays = ports.index(parts[at]), BAY_MAP[pci[0]]
+    return bays[index] if index < len(bays) else None
+
+
 def discover():
     chip, bays, ram, ssd = None, {}, {}, {}
     for name_file in sorted(HWMON.glob("hwmon*/name"), key=lambda p: int(p.parent.name[5:])):
@@ -79,9 +97,9 @@ def discover():
         if name == "it8613":
             chip = hw
         elif name == "drivetemp":
-            m = re.search(r"/ata(\d+)/", dev)
-            if m:
-                bays[int(m.group(1))] = hw
+            bay = bay_of(Path(dev)) if dev else None
+            if bay:
+                bays[bay] = hw
         elif name == "spd5118":
             m = re.search(r"-00([0-9a-f]{2})$", dev)
             ram[f"ram_0x{m.group(1)}" if m else f"ram{len(ram) + 1}"] = hw

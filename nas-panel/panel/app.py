@@ -103,7 +103,9 @@ def live() -> dict:
                 rpm = read_int(chip / f"fan{spec.fan}_input")
             except SensorError:
                 rpm = None
-            manual = read_int(chip / f"pwm{spec.pwm}_enable") == 1
+            # 1 = manual. The it87 driver reports a manual fan 4 or 5 at duty 255 as 0 ("full
+            # speed"), so 0 counts as ours too, as in ugreen-fan's own health check. 2 = BIOS curve.
+            manual = read_int(chip / f"pwm{spec.pwm}_enable") in (0, 1)
             wants = sorted((asks[n] for n in spec.sources if n in asks), key=lambda a: -a["pwm"])
             out["fans"].append({"name": FAN_NAMES.get(spec.pwm, f"pwm{spec.pwm}"), "pwm": pwm,
                                 "pct": round(pwm * 100 / 255), "rpm": rpm, "controlled": manual,

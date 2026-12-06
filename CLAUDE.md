@@ -65,6 +65,12 @@ TrueNAS app "nas-panel" (python:3.12-alpine, uid 568, read-only, cap_drop ALL, p
 - **`docker run -e` with a large value (~7.7 KB) got the docker client SIGKILLed** on TrueNAS (cause
   unknown; memory was fine). Pass files with read-only bind mounts instead.
 - **All-zero `state` replies** are failed reads, not "off".
+- **Bays are not `ataN`.** Linux numbers ATA ports across all controllers; an enclosure seen first
+  shifts them. Map by PCI root port + port position: `[bay_map]` in config.template.toml (fan
+  control and panel, via zones.patch), `BAY_MAP` in ugreen-leds.py and tools/fan-matrix-test.py;
+  tests/test_bay_map.py keeps the three equal.
+- **`pwm4_enable` reads 0 for a manual fan 4 at duty 255** (it87 quirk for channels ≥ 3): that is
+  full speed under our control, not BIOS control (2). Check the duty before blaming the fan chip.
 - Installing: `/mnt/SystemApps/tools/...` is the installed copy; what Vic copies lands in
   `/mnt/NAS/NAS/...`. Run installers from the share so they copy themselves into place.
 - TrueNAS `/usr` is read-only and replaced on update: everything lives on the pool, units are
@@ -79,6 +85,7 @@ python3 -I tests/led-driver-model/run_sim.py ugreen-leds/ugreen-leds.py stock 4
 python3 -I tests/led-driver-model/run_sim.py ugreen-leds/ugreen-leds.py patched 4
 SIMSTATE=1 LED_VERIFY_S=2 python3 -I tests/led-driver-model/run_sim.py ugreen-leds/ugreen-leds.py patched 6 0.10 2
 bash tests/build-led-patch.sh                    # patch applies to UGREEN's pinned source and compiles
+python3 -I tests/test_bay_map.py                 # bay mapping ignores enclosures; all copies agree
 shellcheck -S warning install.sh ugreen-leds/*.sh nas-panel/*.sh tests/*.sh
 ```
 

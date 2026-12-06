@@ -11,8 +11,13 @@
 | `temp2` | board | |
 
 - PWM to rpm (system fans): 100 ≈ 870, 120 ≈ 1050, 233 ≈ 1840, full ≈ 1900-1930. `min_pwm` 51.
-- Drive temperatures: the `drivetemp` kernel module (TrueNAS 25.10 uses it too). Bay N = ATA port N
-  (`/sys/block/sdX/device` → `.../ataN/...`). Drive letters change between boots; bays do not.
+- Drive temperatures: the `drivetemp` kernel module (TrueNAS 25.10 uses it too).
+- **Bays = position on the two internal 4-port SATA controllers**, by PCI root port:
+  `0000:00:1d.0` (controller `0000:59:00.0`) holds bays 1-4, `0000:00:1d.2` (`0000:5a:00.0`) bays 5-8,
+  each in the order of the controller's own `ataN` ports. **Never use the global `ataN` number:** on
+  6 Dec 2026 a Thunderbolt enclosure (OWC, 5× BarraCuda, under root port `0000:00:07.0`) was probed
+  first and took ata1-5, the internal ports became ata7-14, and "bay = ataN" made the left fan watch
+  the enclosure (36 C) while real bays 1-2 sat at 47 C. Drive letters (sdX) change between boots too.
   Drives report in coarse 1-2 C steps, refreshed every few minutes.
 - RAM: two `spd5118` sensors (i2c 0-0050, 0-0052). NVMe: `nvme` hwmon per drive.
 

@@ -97,6 +97,7 @@ clogged-filter research, and [TODO.md](TODO.md) for open work. Tests run anywher
 bash tests/setup-upstream.sh            # ugreen-fan at the pin + zones.patch, runs its 208 unit tests
 python3 -I tests/panel/smoke.py         # panel app against a simulated NAS
 python3 -I tests/led-driver-model/run_sim.py ugreen-leds/ugreen-leds.py patched 4
+python3 -I tests/test_bay_map.py        # bays by controller position; enclosures ignored
 bash tests/build-led-patch.sh           # LED patch applies to UGREEN's source and compiles (needs kernel headers)
 ```
 
