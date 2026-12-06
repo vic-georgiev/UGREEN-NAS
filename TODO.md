@@ -76,6 +76,33 @@ UGOS has "Power On Automatically When Power Is Restored"; TrueNAS has no such se
       failed reads, so those two are never verified). Check with `LED_DEBUG=1` whether the MCU
       answers at other timings, or drop the check for them explicitly.
 
+## Expansion enclosure (idea, Vic 2026-12-06)
+
+Goal: turn the ThunderBay 6 (6 bays, Noctua fans already fitted) into a true NAS expansion shelf,
+driven and monitored by the DXP8800 Plus like its own bays, instead of buying another computer.
+
+- **Data path, unchanged for now:** the ThunderBay's own Thunderbolt board shows up as three SATA
+  controllers behind a Thunderbolt bridge (root port `0000:00:07.0`) and works under TrueNAS. If
+  OWC's electronics fail again: a SATA card in the NAS's PCIe slot with cables into the gutted case,
+  or an off-the-shelf USB4-to-PCIe board (ASMedia ASM2464PD, e.g. ADT-Link UT3G) plus a SATA card
+  inside the case. A custom Thunderbolt board is not realistic (Intel docs, firmware and
+  certification are NDA-only; 40-80 Gbps board design). Six HDDs need ~12 Gbps, so TB4 is plenty.
+- **Enclosure controller (the new part):** a small microcontroller board (e.g. Raspberry Pi Pico /
+  RP2040) inside the case on its own USB cable to the NAS: PWM out + tach in for the 4-pin Noctuas,
+  one LED per bay (plus a status LED), simple serial protocol. Parts are a few dollars plus wiring.
+- **Software (mostly exists):**
+  - Bays: add the enclosure's controllers to the bay map as bays E1-E6 (by PCI path, like the
+    internal ones) so LEDs, health and panel address them by position, never by sdX or ataN.
+  - Fans: a fourth fan in ugreen-fan's terms is not an it87 channel; either a small driver for
+    the serial board in the fan service or a separate tiny loop using the same curve logic and the
+    external drive temperatures (already read via drivetemp).
+  - LEDs: reuse ugreen-leds.py's activity/health logic with a second output backend.
+  - Panel: an "Expansion" section with its bays, fan and LEDs (the External Drives card grows into it).
+- **Check before building:** the NAS PCIe slot's lanes/generation (for the HBA path); the enclosure
+  PSU's capacity for 6 spinning drives at spin-up; that the Thunderbolt device is authorized
+  automatically at boot so a pool on it imports without a click; RAM is fine (24 GB for 14-16 drives
+  of ZFS at home loads).
+
 ## Panel
 
 - [x] External drives (Thunderbolt enclosure) shown in their own card, never used for fan control.
