@@ -98,8 +98,11 @@ driven and monitored by the DXP8800 Plus like its own bays, instead of buying an
     external drive temperatures (already read via drivetemp).
   - LEDs: reuse ugreen-leds.py's activity/health logic with a second output backend.
   - Panel: an "Expansion" section with its bays, fan and LEDs (the External Drives card grows into it).
-- **Check before building:** the NAS PCIe slot's lanes/generation (for the HBA path); the enclosure
-  PSU's capacity for 6 spinning drives at spin-up; that the Thunderbolt device is authorized
+- **PCIe slot (HBA path):** UGREEN specifies one PCIe x4 slot; reviews describe it as PCIe 4.0 x4,
+  half-height (physically x8, so x8 cards fit and run at x4). Gen4 x4 is ~7.9 GB/s, several times
+  what 6-8 HDDs need. Confirm the link with `lspci -vv` (LnkSta) once a card is in.
+- **The enclosure keeps its own power supply** (it is a shelf without a computer, not without
+  power). **Check before building:** that PSU's capacity for 6 spinning drives at spin-up; that the Thunderbolt device is authorized
   automatically at boot so a pool on it imports without a click; RAM is fine (24 GB for 14-16 drives
   of ZFS at home loads).
 
