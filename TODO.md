@@ -78,6 +78,11 @@ UGOS has "Power On Automatically When Power Is Restored"; TrueNAS has no such se
 
 ## Panel
 
+- [x] External drives (Thunderbolt enclosure) shown in their own card, never used for fan control.
+- [ ] The ThunderBay 6's fan is driven by its own board; nothing about it is visible over Thunderbolt
+      (only its SATA controllers appear). Controlling it would mean rewiring that fan to a fan
+      controller the NAS can drive (e.g. a USB one with a Linux hwmon driver). Not planned.
+
 - [ ] **Rework the LED tab** (Vic, 2026-12-03). Today only the 10G network color is a setting; the
       lower speeds and the problem colors are fixed and only explained in "What The Colors Mean", so a
       chosen color can collide with a fixed meaning (e.g. green for 10G). Three sections, each with

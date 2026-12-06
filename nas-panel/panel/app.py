@@ -32,7 +32,7 @@ sys.path.insert(0, str(FAN))
 import settings_model as sm  # noqa: E402
 from ugreen_fan.config import load_config  # noqa: E402
 from ugreen_fan.curve import interpolate  # noqa: E402
-from ugreen_fan.hwmon import SensorError, find_chip, read_int  # noqa: E402
+from ugreen_fan.hwmon import SensorError, drivetemp_bays, find_chip, find_hwmon, read_int, read_temp  # noqa: E402
 from ugreen_fan.readings import read_source  # noqa: E402
 
 FAN_NAMES = {2: "CPU fan", 3: "Left fan (SYS1)", 4: "Right fan (SYS2)"}
@@ -95,6 +95,8 @@ def live() -> dict:
                 else "ram" if raw.startswith("spd5118") else "ssd" if raw.startswith("nvme") else "other")
         out["sensors"].append({"kind": kind, "name": label(raw), "temp": value})
 
+    out["external"] = external_drives(config)
+
     try:
         chip = find_chip(config.chip, HWMON)
         for spec in config.fans:
@@ -126,6 +128,34 @@ def live() -> dict:
     out["watchdog"] = watchdog_state()
     out["read_ms"] = round((time.time() - t0) * 1000)
     return out
+
+
+def external_drives(config) -> list[dict]:
+    """SATA drives outside the NAS's own bays (e.g. a Thunderbolt enclosure): shown, never used for
+    fan control. Needs [bay_map]; without it every drive counts as a bay."""
+    bay_map = next((s.bay_map for s in config.sources if s.driver == "drivetemp" and s.bay_map), ())
+    if not bay_map:
+        return []
+    try:
+        in_bays = {str(p) for p in drivetemp_bays(HWMON, bay_map).values()}
+        found = []
+        for hw in find_hwmon("drivetemp", HWMON):
+            if str(hw) in in_bays:
+                continue
+            try:
+                temp = read_temp(hw, 1)
+            except SensorError:
+                continue
+            dev = hw / "device"
+            try:
+                model = (dev / "model").read_text().strip()
+            except OSError:
+                model = ""
+            blocks = sorted(p.name for p in (dev / "block").glob("*"))
+            found.append({"name": blocks[0] if blocks else hw.name, "model": model, "temp": temp})
+        return sorted(found, key=lambda d: (len(d["name"]), d["name"]))
+    except OSError:
+        return []
 
 
 def watchdog_state() -> dict | None:

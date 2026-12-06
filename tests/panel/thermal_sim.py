@@ -24,8 +24,9 @@ for b in range(1,9):
     port = b + 2
     hw,_ = mk(b,"drivetemp",f"{ctrl[1 if b <= 4 else 2]}/ata{port}/host{port}/target/{port}:0:0:0"); S[f"bay{b}"]=(hw/"temp1_input",38.0)
 for i,port in ((20,1),(21,2)):
-    hw,_ = mk(i,"drivetemp",f"pci0000:00/0000:00:07.0/0000:04:00.0/ata{port}/host{port}/target/{port}:0:0:0")
-    (hw/"temp1_input").write_text("60000\n")
+    hw,d = mk(i,"drivetemp",f"pci0000:00/0000:00:07.0/0000:04:00.0/ata{port}/host{port}/target/{port}:0:0:0")
+    (hw/"temp1_input").write_text("60000\n"); (d/"model").write_text("ST4000DM004-2CV1\n")
+    (d/"block"/f"sd{chr(104+port)}").mkdir(parents=True)
 for i,a in ((9,"50"),(10,"52")):
     hw,_ = mk(i,"spd5118",f"pci0000:00/i2c-0/0-00{a}"); S[f"ram{a}"]=(hw/"temp1_input",36.0)
 for i,(n,m) in ((11,("nvme0","WDC WDS500G2B0C-00PXH0")),(12,("nvme1","Patriot M.2 P320 256GB"))):

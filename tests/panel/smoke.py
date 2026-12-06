@@ -84,6 +84,10 @@ try:
     check(not live.get("errors"), f"live data without errors {live.get('errors')}")
     check(sorted(live["bays"]) == [str(b) for b in range(1, 9)], f"8 bays read {sorted(live['bays'])}")
     check(max(live["bays"].values()) < 60, "enclosure drives (60 C) ignored")
+    ext = live.get("external", [])
+    check([(d["name"], d["model"], d["temp"]) for d in ext] == [("sdi", "ST4000DM004-2CV1", 60.0),
+                                                              ("sdj", "ST4000DM004-2CV1", 60.0)],
+          f"enclosure drives listed separately {ext}")
     check(len(live["fans"]) == 3, f"3 fans listed {[f['name'] for f in live['fans']]}")
     check(all(f["wants"] for f in live["fans"]), "every fan explains its speed")
     opts = get("/api/options")

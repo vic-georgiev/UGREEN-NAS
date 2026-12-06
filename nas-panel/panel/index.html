@@ -117,6 +117,14 @@
     <svg class="chart" id="c-other"></svg>
   </section>
 
+  <section class="card wide" id="extcard" hidden>
+    <h2>External Drives</h2>
+    <svg class="chart" id="c-ext"></svg>
+    <p class="hint" id="extlist"></p>
+    <p class="hint">Drives outside the NAS's own bays, such as the Thunderbolt enclosure. Shown only:
+      the NAS fans do not cool them and do not react to them; the enclosure runs its own fan.</p>
+  </section>
+
   <section class="card">
     <h2>Fan Speed</h2>
     <svg class="chart" id="c-fans"></svg>
@@ -406,6 +414,13 @@ function renderCharts() {
   barChart($("c-other"), [...last.sensors].sort((a, b) => order[a.kind] - order[b.kind])
     .map(s => ({label: short(s), value: s.temp, color: tempColor(s.kind, s.temp),
                 mark: {cpu: thr("cpu"), ram: thr("ram"), ssd: thr("ssd")}[s.kind]})));
+
+  const ext = last.external || [];
+  $("extcard").hidden = !ext.length;
+  if (ext.length) {
+    barChart($("c-ext"), ext.map(d => ({label: d.name, value: d.temp, color: tempColor("drive", d.temp)})));
+    $("extlist").textContent = ext.map(d => `${d.name}: ${d.model || "drive"} ${d.temp.toFixed(0)} °C`).join(" · ");
+  }
 
   barChart($("c-fans"), last.fans.map(f => ({label: f.name.replace(" (SYS1)", "").replace(" (SYS2)", ""),
     value: f.pct, color: "var(--fan)", text: f.rpm === null ? `${f.pct}%` : `${f.rpm} rpm`})));
