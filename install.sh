@@ -99,7 +99,10 @@ step "starting the panel applier, LEDs and watchdog"
 step "status"
 systemctl list-units --type=service --all --no-pager --no-legend | grep -E "ugreen|nas-" || true
 for w in /sys/class/watchdog/watchdog*; do
-    grep -qs "^IT87" "$w/identity" && echo "watchdog: $(cat "$w/state") ($(cat "$w/timeout") s)"
+    grep -qs "^IT87" "$w/identity" || continue
+    # the feeder was just restarted (its clean stop disarms the timer): give it a moment to re-arm
+    for _ in $(seq 10); do [ "$(cat "$w/state")" = active ] && break; sleep 1; done
+    echo "watchdog: $(cat "$w/state") ($(cat "$w/timeout") s)"
 done
 echo
 echo "Panel app: install once via Apps > Discover Apps > Install via YAML with $PANEL/nas-panel.yaml."
